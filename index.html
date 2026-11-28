@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Ruang kerja tim Lokalè: meeting, tugas, konten, event, aset, review, resep, dan penjualan.">
+<meta name="application-name" content="Lokalè Hub">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lokalè Hub">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Lokalè Hub</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-88.7 -47.9 330.9 330.9'%3E%3Crect x='-88.7' y='-47.9' width='330.9' height='330.9' rx='72.8' fill='%23000'/%3E%3Cpath fill='%23FF6533' fill-rule='evenodd' d='M100.75 1.75 L95.25 2.75 L93.25 4.00 L84.50 6.75 L80.75 9.75 L78.50 10.75 L76.25 13.50 L75.25 13.75 L72.00 17.00 L69.50 20.75 L69.25 22.25 L64.00 32.00 L63.50 34.75 L62.00 37.25 L61.75 101.50 L63.50 106.25 L64.00 110.50 L66.00 114.50 L71.50 122.50 L72.75 125.25 L78.25 130.50 L87.25 136.00 L92.00 137.00 L94.75 138.50 L101.50 140.00 L112.00 140.00 L126.00 136.50 L137.25 129.50 L141.75 125.50 L142.75 121.75 L146.00 118.50 L146.25 117.00 L149.75 110.75 L152.00 103.75 L152.50 99.50 L152.50 43.25 L151.00 34.25 L147.75 26.25 L146.50 25.00 L144.75 20.75 L143.00 19.25 L142.50 17.50 L135.75 11.00 L125.00 4.50 L122.00 4.25 L114.00 1.75 Z  M107.50 32.75 L115.00 35.00 L118.00 38.00 L119.00 41.25 L120.75 43.75 L121.00 49.50 L121.75 50.75 L121.75 92.00 L121.00 93.25 L119.75 100.50 L117.50 104.25 L111.25 108.25 L104.25 108.50 L99.75 106.50 L95.25 102.50 L93.50 99.50 L92.75 85.75 L93.00 45.00 L93.75 41.75 L97.75 36.50 L100.75 34.25 Z  M1.00 2.00 L0.50 3.00 L0.50 230.50 L1.25 233.25 L3.00 234.00 L10.25 233.50 L143.25 233.50 L150.50 234.00 L152.25 233.50 L153.00 232.00 L153.00 188.00 L152.50 187.25 L47.00 187.25 L46.00 186.50 L46.00 2.50 L45.25 1.75 L11.75 2.00 L9.50 1.00 L4.25 1.00 L3.25 1.75 Z'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
@@ -399,7 +405,7 @@ p{margin:0}
 .login-art .lg-copy h2{font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.03em}
 .login-art .lg-copy p{font-size:15px;margin-top:12px;font-weight:500;max-width:340px}
 .lg-scene{position:absolute;right:-28px;bottom:-2px;height:min(54vh,440px);width:auto;z-index:1}
-.login-form{display:flex;align-items:center;justify-content:center;padding:40px 24px}
+.login-form{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 24px}
 .login-card{width:100%;max-width:380px}
 .login-card h1{font-size:30px;font-weight:800;letter-spacing:-.025em}
 .login-card .sub{color:var(--ink-3);margin:8px 0 26px}
@@ -465,6 +471,26 @@ p{margin:0}
 }
 
 /* ---------- Responsive ---------- */
+/* Pasang di HP (PWA) */
+[data-pwa][hidden]{display:none!important}
+.pwa-btn{color:var(--orange-ink)}
+.pw-login{display:inline-flex;align-items:center;gap:8px;margin-top:22px;font-size:14px}
+.pwa-banner{display:flex;align-items:center;gap:12px;background:#000;color:#fff;border-radius:var(--r-lg);padding:12px 6px 12px 14px;margin-bottom:18px}
+.pwa-banner .pb-ico{width:38px;height:38px;border-radius:12px 12px 6px 6px;background:var(--orange);color:#000;display:grid;place-items:center;flex-shrink:0}
+.pwa-banner .pb-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pwa-banner .pb-txt b{font-size:14px;font-weight:800}
+.pwa-banner .pb-txt span{font-size:12.5px;color:#C9C3BC;line-height:1.35}
+.pwa-banner .pb-x{color:#C9C3BC;width:34px;height:34px;flex-shrink:0}
+.pwa-banner .pb-x:hover{background:#262421;color:#fff}
+.pw-tabs{display:flex;gap:3px;background:var(--stone);padding:3px;border-radius:12px;margin-bottom:16px}
+.pw-tab{flex:1;height:34px;border:0;border-radius:9px;background:none;font:inherit;font-weight:700;font-size:13.5px;color:var(--ink-2);cursor:pointer}
+.pw-tab.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.pw-steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px;line-height:1.6}
+.pw-steps li::marker{font-weight:800;color:var(--orange-ink)}
+.pw-key{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border:1px solid var(--line-2);border-radius:8px;background:#fff;font-weight:700;font-size:13px;vertical-align:middle;white-space:nowrap}
+.pw-note{margin-top:18px}
+@media (display-mode: standalone){ body{overscroll-behavior-y:none} }
+
 @media (max-width:1180px){
   .g3{grid-template-columns:repeat(2,minmax(0,1fr))}
   .g-main{grid-template-columns:1fr}
@@ -476,9 +502,10 @@ p{margin:0}
 @media (max-width:900px){
   :root{--tbh:58px}
   .app{grid-template-columns:1fr}
-  .sidebar{position:fixed;left:0;top:0;bottom:0;width:282px;transform:translateX(-100%);transition:transform .2s ease;box-shadow:var(--pop)}
+  .sidebar{position:fixed;left:0;top:0;bottom:0;height:auto;width:282px;transform:translateX(-100%);transition:transform .2s ease;box-shadow:var(--pop);z-index:50}
+  .sb-foot{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
   .app.nav-open .sidebar{transform:none}
-  .nav-scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:25;display:none}
+  .nav-scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:45;display:none}
   .app.nav-open .nav-scrim{display:block}
   .topbar{padding:0 12px 0 8px}
   .topbar .tb-menu{display:grid}
@@ -513,7 +540,7 @@ p{margin:0}
   .login-art .lg-logo{width:140px}
   .login-art .lg-copy h2{font-size:26px}
   .lg-scene{height:172px;right:-44px}
-  .login-form{padding:28px 20px 40px;align-items:flex-start}
+  .login-form{padding:28px 20px 40px;justify-content:flex-start}
   .cal-day{min-height:76px;padding:4px}
   .cal-item{font-size:10.5px;padding:2px 4px}
   .cal-dows div{padding:6px 4px;text-align:center}
@@ -547,7 +574,7 @@ p{margin:0}
 const CFG = {
   API_URL: String(window.LOKALE_API_URL || '').trim(),
   APP: 'Lokalè Hub',
-  VERSION: '1.0.1'
+  VERSION: '1.1.0'
 };
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -703,6 +730,10 @@ const ICONS = {
   dollar: '<path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4M12 2v13"/>',
+  plusSquare: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 8v8M8 12h8"/>',
+  moreV: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
   move: '<path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/>'
 };
 function Icon(name, size, sw) {
@@ -2046,7 +2077,8 @@ const App = {
       (API.demo ? '<div class="notice orange" style="margin-bottom:16px"><b>Mode demo.</b> Data contoh tersimpan di browser ini saja. Coba masuk sebagai <b>adhim</b> (admin) atau <b>vio</b> (Growth), password <b>demo</b>.</div>' : '') +
       '<div class="stack"><div class="field"><label for="lu">Username</label><input class="input" id="lu" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></div>' +
       '<div class="field"><label for="lp">Password</label><div class="pw-wrap"><input class="input" id="lp" type="password" name="password" autocomplete="current-password"><button type="button" data-act="pw" aria-label="Tampilkan password">' + Icon('eye') + '</button></div></div>' +
-      '<div id="loginErr"></div><button class="btn btn-primary" type="submit">Masuk</button><p class="small muted">Lupa password? Minta admin mengatur ulang dari menu Pengguna.</p></div></form></div></div>';
+      '<div id="loginErr"></div><button class="btn btn-primary" type="submit">Masuk</button><p class="small muted">Lupa password? Minta admin mengatur ulang dari menu Pengguna.</p></div></form>' +
+      '<button type="button" class="link pw-login" data-act="install" data-pwa hidden>' + Icon('phone', 16) + '<span>Pasang Lokalè Hub di HP</span></button></div></div>';
     const f = document.getElementById('loginForm');
     f.querySelector('[data-act="pw"]').addEventListener('click', e => {
       const i = document.getElementById('lp'); const show = i.type === 'password';
@@ -2068,6 +2100,7 @@ const App = {
         btn.disabled = false; btn.innerHTML = 'Masuk';
       }
     });
+    Pwa.refresh();
     if (window.innerWidth > 900) setTimeout(() => document.getElementById('lu').focus(), 50);
   },
 
@@ -2119,9 +2152,10 @@ const App = {
       '<div class="nav-scrim" data-act="nav-close"></div>' +
       '<div class="main">' + (API.demo ? '<div class="demo-banner">' + Icon('info', 16) + '<span>Mode demo: data contoh tersimpan di browser ini.<span class="hide-sm"> Isi API_URL di index.html untuk memakai database Google Sheets.</span></span></div>' : '') +
       '<header class="topbar"><button type="button" class="icon-btn tb-menu" data-act="nav-open" aria-label="Buka menu">' + Icon('menu') + '</button><a class="tb-logo" href="#/dashboard" aria-label="Dashboard">' + Logo() + '</a><div class="tb-crumb" id="crumb"></div>' +
-      '<div class="tb-actions"><button type="button" class="icon-btn" data-act="refresh" title="Muat ulang data" aria-label="Muat ulang data">' + Icon('refresh') + '</button><button type="button" class="icon-btn" id="bell" data-act="reminders" title="Pengingat" aria-label="Pengingat">' + Icon('bell') + '</button></div></header>' +
+      '<div class="tb-actions"><button type="button" class="icon-btn pwa-btn" data-act="install" data-pwa hidden title="Pasang aplikasi di HP" aria-label="Pasang aplikasi di HP">' + Icon('download') + '</button><button type="button" class="icon-btn" data-act="refresh" title="Muat ulang data" aria-label="Muat ulang data">' + Icon('refresh') + '</button><button type="button" class="icon-btn" id="bell" data-act="reminders" title="Pengingat" aria-label="Pengingat">' + Icon('bell') + '</button></div></header>' +
       '<main class="content" id="view"></main></div><nav class="bottom-nav" id="bnav" aria-label="Navigasi cepat"></nav></div>';
     App.renderNav();
+    Pwa.refresh();
     const app = document.getElementById('app');
     on(app, 'click', '[data-act]', (e, el) => {
       const a = el.dataset.act;
@@ -2171,7 +2205,7 @@ const App = {
     page.innerHTML = UI.loading();
     window.scrollTo(0, 0);
     App.page = page;
-    try { await p.render(page, r); }
+    try { await p.render(page, r); if (App.page === page) Pwa.afterRoute(p.key); }
     catch (e) {
       console.error(e);
       if (App.page !== page) return;
@@ -2209,6 +2243,7 @@ const App = {
       { label: 'Akun saya', icon: 'user', onClick: () => U.go('akun') },
       { label: 'Brand Lokalè', icon: 'palette', onClick: () => U.go('brand') }
     ];
+    if (!Pwa.installed) items.push({ label: 'Pasang di HP', icon: 'phone', onClick: () => Pwa.install() });
     if (API.demo) items.push({ label: 'Reset data demo', icon: 'refresh', onClick: async () => { if (await UI.confirm({ title: 'Reset data demo?', text: 'Semua perubahan di mode demo akan dikembalikan ke data contoh.', ok: 'Reset' })) { Demo.reset(); Store.clearSession(); location.hash = ''; App.login('Data demo dikembalikan ke awal. Silakan masuk lagi.'); } } });
     items.push({ sep: true }, { label: 'Keluar', icon: 'logout', danger: true, onClick: () => App.logout() });
     UI.menu(el, items, { alignLeft: true });
@@ -2275,6 +2310,147 @@ const App = {
     pop.addEventListener('click', e => { if (e.target.closest('a')) UI.closeMenus(); });
   }
 };
+
+/* ============================================================================
+ *  PASANG DI HP (PWA)
+ *  - Mendaftarkan service worker (sw.js) supaya Chrome menawarkan pemasangan.
+ *  - Tombol "Pasang aplikasi": memakai prompt bawaan Chrome bila tersedia,
+ *    kalau tidak (iPhone, atau Chrome belum menawarkan) tampil panduan langkah.
+ *  - Banner ajakan pasang di dashboard (HP saja), bisa ditutup 14 hari.
+ * ========================================================================== */
+
+const Pwa = {
+  deferred: null,
+  installed: false,
+  HIDE_KEY: 'lokale_pwa_hide',
+  HIDE_DAYS: 14,
+
+  init() {
+    Pwa.installed = Pwa.standalone();
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      const reg = () => navigator.serviceWorker.register('sw.js').catch(() => { /* abaikan: aplikasi tetap jalan tanpa SW */ });
+      if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
+    }
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      Pwa.deferred = e;
+      Pwa.refresh();
+    });
+    window.addEventListener('appinstalled', () => {
+      Pwa.deferred = null;
+      Pwa.installed = true;
+      Pwa.refresh();
+      if (window.UI) UI.toast('Lokalè Hub sudah terpasang di layar utama');
+    });
+    document.addEventListener('click', e => {
+      const el = e.target.closest('[data-act="install"]');
+      if (el) { e.preventDefault(); Pwa.install(); return; }
+      if (e.target.closest('[data-act="pwa-dismiss"]')) { e.preventDefault(); Pwa.dismiss(); }
+    });
+  },
+
+  standalone() {
+    try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) { return false; }
+  },
+  ios() {
+    const ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  },
+  android() { return /Android/i.test(navigator.userAgent || ''); },
+  mobile() { return Pwa.ios() || Pwa.android(); },
+
+  /** Tombol pasang ditampilkan bila belum terpasang dan ada cara memasang di perangkat ini. */
+  available() { return !Pwa.installed && (!!Pwa.deferred || Pwa.mobile()); },
+
+  async install() {
+    if (Pwa.deferred) {
+      const ev = Pwa.deferred;
+      Pwa.deferred = null;
+      try {
+        ev.prompt();
+        const choice = await ev.userChoice;
+        if (choice && choice.outcome === 'accepted') Pwa.installed = true;
+      } catch (e) { Pwa.guide(); }
+      Pwa.refresh();
+      return;
+    }
+    Pwa.guide();
+  },
+
+  steps(kind) {
+    const host = U.esc(location.host || 'alamat Lokalè Hub');
+    const ico = (n, label) => '<span class="pw-key">' + Icon(n, 15) + (label ? '<span>' + label + '</span>' : '') + '</span>';
+    if (kind === 'ios') {
+      return '<ol class="pw-steps">' +
+        '<li>Buka <b>' + host + '</b> di <b>Safari</b>.</li>' +
+        '<li>Ketuk tombol Bagikan ' + ico('share') + ' di bawah layar (iPad: kanan atas).</li>' +
+        '<li>Gulir ke bawah, pilih ' + ico('plusSquare', 'Tambahkan ke Layar Utama') + ', lalu ketuk <b>Tambah</b>.</li>' +
+        '<li>Buka Lokalè Hub dari ikon di layar utama, lalu login sekali lagi di situ.</li></ol>';
+    }
+    return '<ol class="pw-steps">' +
+      '<li>Buka <b>' + host + '</b> di <b>Google Chrome</b>.</li>' +
+      '<li>Ketuk menu ' + ico('moreV') + ' di kanan atas.</li>' +
+      '<li>Pilih ' + ico('download', 'Instal aplikasi') + ' atau <b>Tambahkan ke layar utama</b>, lalu konfirmasi.</li>' +
+      '<li>Buka Lokalè Hub dari ikon di layar utama atau laci aplikasi.</li></ol>';
+  },
+
+  guide() {
+    const first = Pwa.ios() ? 'ios' : 'android';
+    const other = first === 'ios' ? 'android' : 'ios';
+    const label = { ios: 'iPhone / iPad', android: 'Android' };
+    const m = UI.modal({
+      title: 'Pasang Lokalè Hub di HP',
+      sub: 'Setelah terpasang, Lokalè Hub terbuka layar penuh dari ikon di layar utama, seperti aplikasi.',
+      size: 'sm', focus: false,
+      body: '<div class="pw-guide"><div class="pw-tabs" role="tablist">' +
+        ['ios', 'android'].map(k => '<button type="button" role="tab" class="pw-tab' + (k === first ? ' on' : '') + '" data-pw-tab="' + k + '" aria-selected="' + (k === first) + '">' + label[k] + '</button>').join('') +
+        '</div><div class="pw-pane" data-pw-pane="' + first + '">' + Pwa.steps(first) + '</div><div class="pw-pane" data-pw-pane="' + other + '" hidden>' + Pwa.steps(other) + '</div>' +
+        '<p class="small muted pw-note">Tetap butuh internet. Setiap Lokalè Hub diperbarui, aplikasi di HP ikut terbarui sendiri.</p></div>',
+      footer: '<span class="spacer"></span>' + UI.btn('Mengerti', { variant: 'primary', attrs: ' data-close' })
+    });
+    m.body.addEventListener('click', e => {
+      const t = e.target.closest('[data-pw-tab]');
+      if (!t) return;
+      m.body.querySelectorAll('[data-pw-tab]').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+      m.body.querySelectorAll('[data-pw-pane]').forEach(p => { p.hidden = p.dataset.pwPane !== t.dataset.pwTab; });
+    });
+    return m;
+  },
+
+  hiddenUntil() {
+    try { return Number(localStorage.getItem(Pwa.HIDE_KEY) || 0); } catch (e) { return 0; }
+  },
+  dismiss() {
+    try { localStorage.setItem(Pwa.HIDE_KEY, String(Date.now() + Pwa.HIDE_DAYS * 86400000)); } catch (e) { /* abaikan */ }
+    document.querySelectorAll('[data-pwa-banner]').forEach(b => b.remove());
+  },
+
+  banner() {
+    return '<div class="pwa-banner" data-pwa-banner role="region" aria-label="Pasang aplikasi">' +
+      '<span class="pb-ico">' + Icon('phone', 20) + '</span>' +
+      '<div class="pb-txt"><b>Pasang di HP</b><span>Buka Lokalè Hub sekali ketuk dari layar utama, tanpa browser.</span></div>' +
+      UI.btn('Pasang', { variant: 'accent', size: 'sm', act: 'install' }) +
+      '<button type="button" class="icon-btn pb-x" data-act="pwa-dismiss" aria-label="Tutup ajakan pasang">' + Icon('x', 18) + '</button></div>';
+  },
+
+  /** Dipanggil setiap selesai pindah halaman: tampilkan banner di dashboard (HP). */
+  afterRoute(pageKey) {
+    document.querySelectorAll('[data-pwa-banner]').forEach(b => b.remove());
+    const view = document.getElementById('view');
+    if (!view || pageKey !== 'dashboard') return;
+    if (!Pwa.available() || window.innerWidth > 900 || Pwa.hiddenUntil() > Date.now()) return;
+    view.insertAdjacentHTML('afterbegin', Pwa.banner());
+  },
+
+  refresh() {
+    const ok = Pwa.available();
+    document.querySelectorAll('[data-pwa]').forEach(el => { el.hidden = !ok; });
+    if (!ok) document.querySelectorAll('[data-pwa-banner]').forEach(b => b.remove());
+    else if (App.cur) Pwa.afterRoute(App.cur.page);
+  }
+};
+
+Pwa.init();
 
 /* ==========================================================================
    Modul Tugas — satu daftar tugas untuk semua modul
