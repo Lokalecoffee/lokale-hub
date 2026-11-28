@@ -1,13 +1,13 @@
 /* Lokalè Hub service worker
- * - Halaman: ambil dari jaringan dulu supaya selalu versi terbaru; bila offline pakai salinan terakhir.
- * - Ikon & manifest: dari cache, diperbarui diam-diam di belakang.
+ * - Semua file di domain ini diambil dari jaringan dulu supaya selalu versi terbaru;
+ *   salinannya disimpan untuk dipakai saat offline.
  * - Permintaan ke luar domain ini (API Apps Script, font, pustaka QR) tidak disentuh sama sekali.
  */
-const CACHE = 'lokale-hub-0123ad0cae';
+const CACHE = 'lokale-hub-37e6cc01fb';
 const CORE = ['./', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable-192.png', './assets/icon-maskable-512.png', './assets/icon-180.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -23,35 +23,18 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then(res => {
-          if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put('./', copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match('./').then(hit => hit || offlinePage()))
-    );
-    return;
-  }
-
+  const nav = req.mode === 'navigate';
+  const key = nav ? './' : req;
   e.respondWith(
-    caches.match(req).then(hit => {
-      const net = fetch(req)
-        .then(res => {
-          if (res && res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => hit);
-      return hit || net;
-    })
+    fetch(req)
+      .then(res => {
+        if (res && res.ok && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(key, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(key).then(hit => hit || (nav ? offlinePage() : Response.error())))
   );
 });
 
