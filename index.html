@@ -562,6 +562,16 @@ p{margin:0}
   .qr-label{border:1px dashed #999}
 }
 
+/* ---------- Penanda simpan (antrean Sync) ---------- */
+.sync{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 10px;border-radius:999px;font-size:13px;font-weight:600;color:var(--ink-3);white-space:nowrap}
+.sync[hidden]{display:none!important}
+.sync .spin{width:14px;height:14px;border-width:2px}
+.sync.done{color:var(--leaf)}
+.sync.warn{color:var(--amber);background:var(--amber-50)}
+@media (max-width:600px){.sync{padding:0 6px}.sync span:not(.spin){display:none}}
+.icon-btn.spinning svg{animation:spin .8s linear infinite}
+
+
 </style>
 </head>
 <body>
@@ -574,7 +584,7 @@ p{margin:0}
 const CFG = {
   API_URL: String(window.LOKALE_API_URL || '').trim(),
   APP: 'Lokalè Hub',
-  VERSION: '1.1.0'
+  VERSION: '1.2.0'
 };
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -777,20 +787,32 @@ const ST = {
   momenKat: ['Nasional', 'Internasional', 'Keagamaan', 'Musiman', 'Lokal', 'Tren']
 };
 
-/* ---------- Store: sesi + cache data ---------- */
+/* ---------- Store: sesi + data di perangkat ----------
+   Data terakhir disimpan di perangkat, jadi aplikasi langsung tampil saat dibuka; data dari server
+   diperbarui di belakang layar. Perubahan langsung tampil lalu dikirim lewat antrean Sync. */
+// Tabel → modul (hak akses) & kolom wajib. Sama dengan backend.
+const TABLE_MOD = { Tugas: 'tugas', Meeting: 'meeting', Metrik: 'meeting', Skor: 'meeting', Rocks: 'meeting', Isu: 'meeting', Keputusan: 'meeting', Konten: 'konten', Event: 'event', Momen: 'event', Aset: 'aset', AsetLog: 'aset', Review: 'review', Bahan: 'resep', Prep: 'resep', Menu: 'resep', Komposisi: 'resep', Periode: 'penjualan', Penjualan: 'penjualan' };
+const TABLE_REQ = { Tugas: ['judul'], Meeting: ['tanggal'], Metrik: ['nama'], Skor: ['metrikId', 'minggu'], Rocks: ['judul'], Isu: ['judul'], Keputusan: ['keputusan'], Konten: ['judul'], Event: ['nama', 'tanggal'], Momen: ['nama', 'tanggal'], Aset: ['nama'], AsetLog: ['asetId'], Review: ['tanggal', 'total'], Bahan: ['kode', 'nama'], Prep: ['kode', 'nama'], Menu: ['kode', 'nama'], Komposisi: ['induk', 'komponen'], Periode: ['nama', 'mulai', 'selesai'], Penjualan: ['periodeId', 'menuKode'] };
+const KODE_TABLES = ['Bahan', 'Prep', 'Menu'];
 const CASCADE = { Menu: ['Komposisi'], Prep: ['Komposisi'], Periode: ['Penjualan'], Aset: ['AsetLog'], Metrik: ['Skor'] };
+
 const Store = {
   token: null, user: null, access: {}, settings: {}, users: [],
-  cache: {}, fetchedAt: {},
-  TTL: 120000,
+  cache: {}, fetchedAt: {}, wroteAt: {}, inflight: {},
+  FRESH: 60000,                 // data dianggap segar 1 menit; lebih lama → diperbarui di belakang layar
+  SNAP: 'lokale_snap_v1',
+  SNAP_DAYS: 7,
 
   setSession(d) {
     if (d.token) { Store.token = d.token; try { localStorage.setItem('lokale_token', d.token); } catch (e) { /* abaikan */ } }
     Store.user = d.user; Store.access = d.access || {}; Store.settings = d.settings || {}; Store.users = d.users || [];
+    Store.persist();
   },
   clearSession() {
-    Store.token = null; Store.user = null; Store.access = {}; Store.cache = {}; Store.fetchedAt = {};
-    try { localStorage.removeItem('lokale_token'); } catch (e) { /* abaikan */ }
+    Store.token = null; Store.user = null; Store.access = {}; Store.cache = {}; Store.fetchedAt = {}; Store.wroteAt = {}; Store.inflight = {};
+    clearTimeout(Store._pt);
+    Sync.reset();
+    try { localStorage.removeItem('lokale_token'); localStorage.removeItem(Store.SNAP); } catch (e) { /* abaikan */ }
   },
   level(mod) { return Store.user && Store.user.role === 'admin' ? 'manage' : (Store.access[mod] || 'none'); },
   can(mod, lvl) { const l = Store.level(mod); return lvl === 'manage' ? l === 'manage' : l === 'manage' || l === 'view'; },
@@ -802,54 +824,192 @@ const Store = {
   opts(k) { return U.lines(Store.setting(k)); },
   rows(t) { return Store.cache[t] || []; },
   byId(t, id) { return Store.rows(t).find(r => String(r.id) === String(id)); },
+  /** Semua tabel yang boleh dilihat pengguna ini. */
+  tables() { return Object.keys(TABLE_MOD).filter(t => Store.can(TABLE_MOD[t], 'view')); },
+  stale(t) { return Date.now() - (Store.fetchedAt[t] || 0) > Store.FRESH; },
 
+  /** Data untuk halaman: langsung dari perangkat bila ada; yang sudah lewat 1 menit diperbarui di belakang layar. */
   async load(tables, force) {
-    const now = Date.now();
-    const need = tables.filter(t => force || !Store.cache[t] || now - (Store.fetchedAt[t] || 0) > Store.TTL);
-    if (need.length) {
-      const res = await API.call('listMany', { tables: need });
-      need.forEach(t => { Store.cache[t] = res[t] || null; Store.fetchedAt[t] = now; });
+    const list = tables.filter(t => TABLE_MOD[t] && Store.can(TABLE_MOD[t], 'view'));
+    if (force) await Store.fetch(list, true);
+    else {
+      const missing = list.filter(t => !Store.cache[t]);
+      if (missing.length) await Store.fetch(missing.concat(list.filter(t => Store.cache[t] && Store.stale(t))));
+      else {
+        const stale = list.filter(Store.stale);
+        // Saat aplikasi baru dibuka, semua data sedang diperbarui lewat satu permintaan (App.syncBoot).
+        if (stale.length && !App._booting) Store.fetch(stale).then(ch => App.dataChanged(ch), () => { /* tetap pakai data di perangkat */ });
+      }
     }
     const o = {};
     tables.forEach(t => { o[t] = Store.cache[t] || []; });
     return o;
   },
-  invalidate(tables) { (tables || Object.keys(Store.cache)).forEach(t => { delete Store.cache[t]; delete Store.fetchedAt[t]; }); },
+
+  /** Ambil tabel dari server; tabel yang sedang diambil tidak diminta dua kali. Hasil: daftar tabel yang berubah. */
+  fetch(tables, fresh) {
+    const wait = [], need = [];
+    tables.forEach(t => {
+      if (Store.inflight[t] && !fresh) { if (wait.indexOf(Store.inflight[t]) === -1) wait.push(Store.inflight[t]); }
+      else if (need.indexOf(t) === -1) need.push(t);
+    });
+    if (need.length) {
+      const started = Date.now();
+      const p = API.call('listMany', fresh ? { tables: need, fresh: true } : { tables: need }).then(res => Store.absorb(res, started));
+      need.forEach(t => { Store.inflight[t] = p; });
+      const done = () => need.forEach(t => { if (Store.inflight[t] === p) delete Store.inflight[t]; });
+      p.then(done, done);
+      wait.push(p);
+    }
+    return Promise.all(wait).then(list => list.reduce((a, b) => a.concat(b), []));
+  },
+
+  /** Masukkan data dari server. Tabel yang baru diubah di perangkat ini dilewati: data server-nya lebih lama. */
+  absorb(res, started) {
+    const changed = [];
+    Object.keys(res || {}).forEach(t => {
+      if (!TABLE_MOD[t]) return;
+      if (Store.cache[t] && ((Store.wroteAt[t] || 0) >= started || Sync.busy(t))) { Store.fetchedAt[t] = Date.now() - Store.FRESH + 5000; return; }
+      const rows = Array.isArray(res[t]) ? res[t] : [];
+      if (JSON.stringify(Store.cache[t] || null) !== JSON.stringify(rows)) { Store.cache[t] = rows; changed.push(t); }
+      Store.fetchedAt[t] = Date.now();
+    });
+    Store.persist();
+    return changed;
+  },
+
+  /* ---------- simpan salinan di perangkat ---------- */
+  persist() { clearTimeout(Store._pt); Store._pt = setTimeout(Store.save, 300); },
+  save() {
+    if (!Store.token || !Store.user) return;
+    const snap = { v: 1, tok: Store.token, at: Date.now(), user: Store.user, access: Store.access, settings: Store.settings, users: Store.users, cache: Store.cache };
+    try { localStorage.setItem(Store.SNAP, JSON.stringify(snap)); } catch (e) { try { localStorage.removeItem(Store.SNAP); } catch (x) { /* abaikan */ } }
+  },
+  restore(token) {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(Store.SNAP) || 'null'); } catch (e) { s = null; }
+    if (!s || s.v !== 1 || s.tok !== token || !s.user || Date.now() - (s.at || 0) > Store.SNAP_DAYS * 86400000) return false;
+    Store.token = token; Store.user = s.user; Store.access = s.access || {}; Store.settings = s.settings || {}; Store.users = s.users || [];
+    Store.cache = s.cache || {}; Store.fetchedAt = {};
+    return true;
+  },
+
+  /* ---------- perubahan: langsung tampil, dikirim lewat Sync ---------- */
+  stamp() { return Demo.now(); },
+  newId() { return 'r' + Date.now().toString(36) + (Math.random().toString(36).slice(2) + '000000').slice(0, 6); },
+  stampNew(row) {
+    const now = Store.stamp();
+    return Object.assign({}, row, { id: Store.newId(), createdAt: now, updatedAt: now, createdBy: Store.me() });
+  },
   async create(t, row) {
-    const r = await API.call('create', { table: t, row: row });
+    const r = Store.stampNew(row);
+    Check.write(t); Check.req(t, r); Check.unique(t, [r], null);
     if (Store.cache[t]) Store.cache[t].push(r);
-    return r;
+    Sync.push({ action: 'create', table: t, row: r }, [t]);
+    return Object.assign({}, r);
   },
   async bulkCreate(t, rows) {
     if (!rows.length) return [];
-    const r = await API.call('bulkCreate', { table: t, rows: rows });
-    if (Store.cache[t]) Store.cache[t].push.apply(Store.cache[t], r);
-    return r;
+    const made = rows.map(Store.stampNew);
+    Check.write(t); made.forEach(r => Check.req(t, r)); Check.unique(t, made, null);
+    if (Store.cache[t]) Store.cache[t].push.apply(Store.cache[t], made);
+    Sync.push({ action: 'bulkCreate', table: t, rows: made }, [t]);
+    return made.map(r => Object.assign({}, r));
   },
   async update(t, id, patch) {
-    const r = await API.call('update', { table: t, id: id, patch: patch });
-    if (Store.cache[t]) { const i = Store.cache[t].findIndex(x => String(x.id) === String(id)); if (i > -1) Store.cache[t][i] = r; }
-    return r;
+    const cur = Store.byId(t, id);
+    const p = Object.assign({}, patch); delete p.id; delete p.createdAt; delete p.createdBy;
+    Check.write(t, cur, p);
+    if (cur && KODE_TABLES.indexOf(t) > -1 && p.kode !== undefined && String(p.kode) !== String(cur.kode)) throw API.err('Kode tidak bisa diubah setelah dibuat. Buat data baru bila perlu kode lain.', 'VALIDATION');
+    const merged = Object.assign({}, cur || { id: id }, p, { updatedAt: Store.stamp() });
+    if (cur) { Check.req(t, merged); Check.unique(t, [merged], cur); }
+    if (cur && Store.cache[t]) { const i = Store.cache[t].indexOf(cur); if (i > -1) Store.cache[t][i] = merged; }
+    Sync.push({ action: 'update', table: t, id: id, patch: p }, [t]);
+    return Object.assign({}, merged);
   },
   async remove(t, id) {
-    await API.call('remove', { table: t, id: id });
+    const cur = Store.byId(t, id);
+    Check.write(t);
+    if (cur && (t === 'Bahan' || t === 'Prep')) {
+      const n = Store.rows('Komposisi').filter(k => String(k.komponen) === String(cur.kode)).length;
+      if (n) throw API.err('"' + cur.nama + '" masih dipakai di ' + n + ' resep. Hapus dari resep dulu.', 'VALIDATION');
+    }
     if (Store.cache[t]) Store.cache[t] = Store.cache[t].filter(x => String(x.id) !== String(id));
-    Store.invalidate(CASCADE[t] || []);
+    const drop = (c, f) => { if (Store.cache[c]) Store.cache[c] = Store.cache[c].filter(x => !f(x)); };
+    if (cur && (t === 'Prep' || t === 'Menu')) drop('Komposisi', k => String(k.induk) === String(cur.kode));
+    if (t === 'Periode') drop('Penjualan', k => String(k.periodeId) === String(id));
+    if (t === 'Aset') drop('AsetLog', k => String(k.asetId) === String(id));
+    if (t === 'Metrik') drop('Skor', k => String(k.metrikId) === String(id));
+    Sync.push({ action: 'remove', table: t, id: id }, [t].concat(CASCADE[t] || []));
   },
   async replaceWhere(t, where, rows) {
-    const r = await API.call('replaceWhere', { table: t, where: where, rows: rows });
-    if (Store.cache[t]) {
-      Store.cache[t] = Store.cache[t].filter(x => !Object.keys(where).every(k => String(x[k]) === String(where[k]))).concat(r);
-    }
-    return r;
+    const keys = Object.keys(where);
+    const made = rows.map(x => Store.stampNew(Object.assign({}, x, where)));
+    Check.write(t); made.forEach(r => Check.req(t, r));
+    if (Store.cache[t]) Store.cache[t] = Store.cache[t].filter(x => !keys.every(k => String(x[k]) === String(where[k]))).concat(made);
+    Sync.push({ action: 'replaceWhere', table: t, where: where, rows: made }, [t]);
+    return made.map(r => Object.assign({}, r));
   },
   async upsert(t, keys, row) {
-    const r = await API.call('upsert', { table: t, keys: keys, row: row });
-    if (Store.cache[t]) {
+    Check.write(t);
+    const found = Store.rows(t).find(x => keys.every(k => String(x[k]) === String(row[k])));
+    let r;
+    if (found) {
+      r = Object.assign({}, found, row, { id: found.id, updatedAt: Store.stamp() });
+      const i = Store.cache[t].indexOf(found); if (i > -1) Store.cache[t][i] = r;
+    } else {
+      r = Store.stampNew(row); Check.req(t, r);
+      if (Store.cache[t]) Store.cache[t].push(r);
+    }
+    Sync.push({ action: 'upsert', table: t, keys: keys, row: r }, [t]);
+    return Object.assign({}, r);
+  },
+  /** Balasan server untuk satu perubahan: samakan baris di perangkat (tanggal & pembuat dari server). */
+  ack(op, data) {
+    const t = op.table;
+    if (op.action === 'remove') { (op.tables || []).slice(1).forEach(c => { Store.fetchedAt[c] = 0; }); return; }
+    if (!Store.cache[t] || Sync.queued(t)) return;   // masih ada perubahan lain yang antre: tampilan di perangkat sudah paling baru
+    if (op.action === 'upsert' && data && op.row && data.id !== op.row.id) Store.cache[t] = Store.cache[t].filter(x => String(x.id) !== String(op.row.id));
+    (Array.isArray(data) ? data : [data]).forEach(r => {
+      if (!r || !r.id) return;
       const i = Store.cache[t].findIndex(x => String(x.id) === String(r.id));
       if (i > -1) Store.cache[t][i] = r; else Store.cache[t].push(r);
+    });
+  }
+};
+
+/* ---------- Cek sebelum menyimpan (sama dengan aturan di server) ---------- */
+const Check = {
+  write(t, cur, patch) {
+    const mod = TABLE_MOD[t];
+    if (!mod) throw API.err('Tabel tidak dikenal: ' + t, 'BAD_REQUEST');
+    if (Store.can(mod, 'manage')) return;
+    if (t === 'Tugas' && cur && Store.level('tugas') === 'view' && cur.pic === Store.me() && patch && Object.keys(patch).every(k => k === 'status' || k === 'doneAt')) return;
+    throw API.err('Akses ditolak: kamu belum punya izin mengubah modul ini.', 'FORBIDDEN');
+  },
+  req(t, o) {
+    (TABLE_REQ[t] || []).forEach(k => { if (!U.has(o[k])) throw API.err('Kolom "' + k + '" wajib diisi.', 'VALIDATION'); });
+  },
+  unique(t, rows, prev) {
+    if (KODE_TABLES.indexOf(t) > -1) {
+      const used = {};
+      KODE_TABLES.forEach(x => Store.rows(x).forEach(r => { if (!(prev && x === t && String(r.id) === String(prev.id))) used[String(r.kode).trim().toLowerCase()] = x; }));
+      rows.forEach(r => {
+        const k = String(r.kode).trim().toLowerCase();
+        if (used[k]) throw API.err('Kode "' + r.kode + '" sudah dipakai di ' + used[k] + '.', 'VALIDATION');
+        used[k] = t;
+      });
     }
-    return r;
+    if (t === 'Aset') {
+      const used = {};
+      Store.rows('Aset').forEach(r => { if (r.kode && !(prev && String(r.id) === String(prev.id))) used[String(r.kode).toLowerCase()] = 1; });
+      rows.forEach(r => {
+        if (!r.kode) return;
+        const k = String(r.kode).toLowerCase();
+        if (used[k]) throw API.err('Kode aset "' + r.kode + '" sudah dipakai.', 'VALIDATION');
+        used[k] = 1;
+      });
+    }
   }
 };
 
@@ -887,8 +1047,8 @@ const API = {
 const Demo = {
   KEY: 'lokale_demo_v1',
   db: null,
-  MOD: { Tugas: 'tugas', Meeting: 'meeting', Metrik: 'meeting', Skor: 'meeting', Rocks: 'meeting', Isu: 'meeting', Keputusan: 'meeting', Konten: 'konten', Event: 'event', Momen: 'event', Aset: 'aset', AsetLog: 'aset', Review: 'review', Bahan: 'resep', Prep: 'resep', Menu: 'resep', Komposisi: 'resep', Periode: 'penjualan', Penjualan: 'penjualan' },
-  REQ: { Tugas: ['judul'], Meeting: ['tanggal'], Metrik: ['nama'], Skor: ['metrikId', 'minggu'], Rocks: ['judul'], Isu: ['judul'], Keputusan: ['keputusan'], Konten: ['judul'], Event: ['nama', 'tanggal'], Momen: ['nama', 'tanggal'], Aset: ['nama'], AsetLog: ['asetId'], Review: ['tanggal', 'total'], Bahan: ['kode', 'nama'], Prep: ['kode', 'nama'], Menu: ['kode', 'nama'], Komposisi: ['induk', 'komponen'], Periode: ['nama', 'mulai', 'selesai'], Penjualan: ['periodeId', 'menuKode'] },
+  MOD: TABLE_MOD,
+  REQ: TABLE_REQ,
   mem: null,
 
   load() {
@@ -904,8 +1064,13 @@ const Demo = {
   now() { const d = new Date(); return U.iso(d) + 'T' + U.pad(d.getHours()) + ':' + U.pad(d.getMinutes()) + ':' + U.pad(d.getSeconds()); },
   id() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); },
   fail(m, c) { const e = new Error(m); e.code = c || 'SERVER'; throw e; },
+  // Jeda tiruan server. Untuk uji "server lambat": localStorage.lokale_demo_lat = '2500'.
+  lat() { let v = 0; try { v = Number(localStorage.getItem('lokale_demo_lat') || 0); } catch (e) { v = 0; } return v > 0 ? v : 90 + Math.random() * 120; },
   async handle(b) {
-    await new Promise(r => setTimeout(r, 90 + Math.random() * 120));
+    await new Promise(r => setTimeout(r, Demo.lat()));
+    let off = false;
+    try { off = localStorage.getItem('lokale_demo_off') === '1'; } catch (e) { off = false; }
+    if (off) return { ok: false, error: 'Tidak bisa terhubung ke server. Cek koneksi internet, lalu coba lagi.', code: 'NETWORK' };
     try { const data = Demo.route(b); Demo.save(); return { ok: true, data: JSON.parse(JSON.stringify(data === undefined ? null : data)) }; } catch (e) { return { ok: false, error: e.message, code: e.code || 'SERVER' }; }
   },
   accessFor(role) {
@@ -917,7 +1082,16 @@ const Demo = {
     return lv;
   },
   pub(u) { return { username: u.username, nama: u.nama, role: u.role, aktif: u.aktif !== false, mustChange: !!u.mustChange, lastLogin: u.lastLogin || '', createdAt: u.createdAt || '' }; },
-  boot(u) { return { user: Demo.pub(u), access: Demo.accessFor(u.role), settings: Object.assign({}, Demo.db.settings), users: Demo.db.users.map(Demo.pub), version: CFG.VERSION, serverTime: Demo.now() }; },
+  boot(u, tables) {
+    const o = { user: Demo.pub(u), access: Demo.accessFor(u.role), settings: Object.assign({}, Demo.db.settings), users: Demo.db.users.map(Demo.pub), version: CFG.VERSION, serverTime: Demo.now() };
+    if (Array.isArray(tables) && tables.length) o.tables = Demo.many(Demo.accessFor(u.role), tables);
+    return o;
+  },
+  many(access, tables) {
+    const o = {};
+    (tables || []).forEach(t => { if (!Demo.MOD[t]) return; const l = access[Demo.MOD[t]]; o[t] = (l === 'view' || l === 'manage') ? Demo.tbl(t) : null; });
+    return o;
+  },
   need(ctx, mod, lvl) {
     const l = ctx.access[mod] || 'none';
     if (!(lvl === 'view' ? (l === 'view' || l === 'manage') : l === 'manage')) Demo.fail('Akses ditolak: kamu belum punya izin ' + (lvl === 'view' ? 'melihat' : 'mengubah') + ' modul ini.', 'FORBIDDEN');
@@ -939,10 +1113,19 @@ const Demo = {
   create(ctx, name, rows) {
     Demo.need(ctx, Demo.MOD[name] || 'x', 'manage');
     const now = Demo.now();
-    const made = rows.map(r => { const o = Object.assign({}, r, { id: Demo.id(), createdAt: now, updatedAt: now, createdBy: ctx.user.username }); Demo.validate(name, o); return o; });
+    const have = {};
+    Demo.tbl(name).forEach(r => { have[r.id] = r; });
+    const out = [], made = [];
+    rows.forEach(r => {
+      const cid = typeof r.id === 'string' && /^r[a-z0-9]{8,24}$/.test(r.id) ? r.id : '';
+      if (cid && have[cid]) { out.push(have[cid]); return; }   // terkirim ulang: tidak dobel
+      const o = Object.assign({}, r, { id: cid || Demo.id(), createdAt: now, updatedAt: now, createdBy: ctx.user.username });
+      Demo.validate(name, o);
+      have[o.id] = o; made.push(o); out.push(o);
+    });
     Demo.unique(name, made, null);
     Demo.tbl(name).push.apply(Demo.tbl(name), made);
-    return made;
+    return out;
   },
   route(b) {
     const db = Demo.load();
@@ -956,7 +1139,7 @@ const Demo = {
       const token = 't' + Demo.id() + Demo.id();
       db.sessions[token] = u.username;
       u.lastLogin = Demo.now();
-      return Object.assign({ token: token }, Demo.boot(u));
+      return Object.assign({ token: token }, Demo.boot(u, b.tables));
     }
     const un = db.sessions[b.token];
     const u = un && db.users.find(x => x.username === un);
@@ -965,17 +1148,20 @@ const Demo = {
     const T = b.table;
     switch (a) {
       case 'logout': delete db.sessions[b.token]; return { ok: true };
-      case 'bootstrap': return Demo.boot(u);
+      case 'bootstrap': return Demo.boot(u, b.tables);
+      case 'batch': {
+        if (!Array.isArray(b.ops)) Demo.fail('Daftar perubahan tidak valid.', 'BAD_REQUEST');
+        return b.ops.map(op => {
+          try { const x = Demo.route(Object.assign({}, op, { token: b.token })); return { ok: true, data: x === undefined ? null : x }; }
+          catch (e) { return { ok: false, error: e.message, code: e.code || 'SERVER' }; }
+        });
+      }
       case 'changePassword':
         if (u.password !== b.oldPassword) Demo.fail('Password lama tidak cocok.', 'VALIDATION');
         if (String(b.newPassword || '').length < 6) Demo.fail('Password minimal 6 karakter.', 'VALIDATION');
         u.password = b.newPassword; u.mustChange = false; return { ok: true };
       case 'list': Demo.need(ctx, Demo.MOD[T] || 'x', 'view'); return Demo.tbl(T);
-      case 'listMany': {
-        const o = {};
-        (b.tables || []).forEach(t => { if (!Demo.MOD[t]) return; const l = ctx.access[Demo.MOD[t]]; o[t] = (l === 'view' || l === 'manage') ? Demo.tbl(t) : null; });
-        return o;
-      }
+      case 'listMany': return Demo.many(ctx.access, b.tables);
       case 'create': return Demo.create(ctx, T, [b.row || {}])[0];
       case 'bulkCreate': return Demo.create(ctx, T, b.rows || []);
       case 'update': {
@@ -1457,6 +1643,7 @@ const UI = {
       document.removeEventListener('keydown', key);
       if (prev && prev.focus) try { prev.focus({ preventScroll: true }); } catch (e) { /* abaikan */ }
       if (o.onClose) o.onClose(val);
+      if (App._dirty) setTimeout(App.softRender, 40);   // data baru yang tertahan selama modal terbuka
     };
     document.addEventListener('keydown', key);
     bg.addEventListener('mousedown', e => { down = e.target === bg; });
@@ -1611,7 +1798,11 @@ const UI = {
     }, 0);
     return pop;
   },
-  closeMenus() { document.querySelectorAll('.pop').forEach(p => { if (p._off) p._off(); p.remove(); }); },
+  closeMenus() {
+    const any = document.querySelector('.pop');
+    document.querySelectorAll('.pop').forEach(p => { if (p._off) p._off(); p.remove(); });
+    if (any && App._dirty) setTimeout(App.softRender, 40);
+  },
 
   /* ---------- Tabel ---------- */
   table(cols, rows, o) {
@@ -2036,10 +2227,23 @@ const App = {
   async start() {
     let token = null;
     try { token = localStorage.getItem('lokale_token'); } catch (e) { token = null; }
+    // Data terakhir tersimpan di perangkat ini: tampil langsung, data terbaru menyusul di belakang layar.
+    if (token && Store.restore(token)) {
+      App.syncBoot().catch(() => { /* tetap pakai data di perangkat */ });
+      App.enter();
+      return;
+    }
     if (token) {
       Store.token = token;
       document.body.innerHTML = '<div class="loading" style="min-height:100vh">' + '<div style="width:140px;color:var(--orange)">' + Logo() + '</div><span class="spin"></span></div>';
-      try { Store.setSession(await API.call('bootstrap')); return App.enter(); }
+      try {
+        const started = Date.now();
+        const d = await API.call('bootstrap', { tables: Object.keys(TABLE_MOD) });
+        Store.setSession(d);
+        if (d.tables) Store.absorb(d.tables, started);
+        App._lastSync = Date.now();
+        return App.enter();
+      }
       catch (e) {
         if (e.code === 'NETWORK' || e.code === 'SERVER') return App.offline(e.message);
         Store.clearSession();
@@ -2092,8 +2296,11 @@ const App = {
       if (!username || !password) { err.innerHTML = '<div class="notice red">Isi username dan password dulu.</div>'; return; }
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span><span>Memeriksa…</span>';
       try {
-        const d = await API.call('login', { username: username, password: password });
+        const started = Date.now();
+        const d = await API.call('login', { username: username, password: password, tables: Object.keys(TABLE_MOD) });
         Store.setSession(d);
+        if (d.tables) Store.absorb(d.tables, started);
+        App._lastSync = Date.now();
         App.enter();
       } catch (ex) {
         err.innerHTML = '<div class="notice red">' + U.esc(ex.message) + '</div>';
@@ -2110,6 +2317,66 @@ const App = {
     if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/dashboard');
     App.route();
     App.refreshReminders();
+    Sync.resume();
+    if (!App._vis) {
+      App._vis = true;
+      // Kembali ke aplikasi (mis. dari aplikasi lain di HP): perbarui data bila sudah lebih dari 1 menit.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Store.user && Store.token && Date.now() - (App._lastSync || 0) > Store.FRESH) App.syncBoot().catch(() => { /* abaikan */ });
+      });
+    }
+  },
+
+  /** Perbarui sesi, pengaturan, dan semua data di belakang layar (satu permintaan). */
+  syncBoot(fresh) {
+    if (App._booting && !fresh) return App._booting;
+    const p = App.bootRun(fresh);
+    App._booting = p;
+    const clear = () => { if (App._booting === p) App._booting = null; };
+    p.then(clear, clear);
+    return p;
+  },
+  async bootRun(fresh) {
+    App._lastSync = Date.now();
+    const started = Date.now();
+    try {
+      const who = () => JSON.stringify([Store.user.username, Store.user.nama, Store.user.role, Store.access]);
+      const before = who();
+      const sb = JSON.stringify([Store.settings, Store.users]);
+      const d = await API.call('bootstrap', fresh ? { tables: Object.keys(TABLE_MOD), fresh: true } : { tables: Object.keys(TABLE_MOD) });
+      if (!Store.token) return [];
+      Store.setSession(d);
+      if (Store.user.mustChange) { App.forceChange(); return []; }
+      let changed = d.tables ? Store.absorb(d.tables, started) : await Store.fetch(Store.tables(), fresh);
+      if (who() !== before) { App.shell(); App.route(); App.refreshReminders(); Sync.ui(); return changed; }
+      if (JSON.stringify([Store.settings, Store.users]) !== sb) changed = changed.concat(['_sesi']);
+      App.dataChanged(changed);
+      return changed;
+    } catch (e) {
+      if (e.code === 'NETWORK' || e.code === 'SERVER') {
+        if (!App._offNote) { App._offNote = true; UI.toast('Belum terhubung ke server. Menampilkan data terakhir di perangkat ini.', 'err'); }
+      }
+      throw e;
+    }
+  },
+
+  /** Data di belakang layar berubah: gambar ulang halaman aktif tanpa mengganggu yang sedang diketik. */
+  dataChanged(list) {
+    if (!list || !list.length || !Store.user) return;
+    App._dirty = true;
+    clearTimeout(App._st);
+    App._st = setTimeout(App.softRender, 60);
+  },
+  softRender() {
+    if (!App._dirty || !document.getElementById('view')) return;
+    if (App.isBusy()) { clearTimeout(App._st); App._st = setTimeout(App.softRender, 1200); return; }
+    App._dirty = false;
+    App.rerender();
+  },
+  isBusy() {
+    if (document.querySelector('.modal-bg, .pop, .kb-card.dragging')) return true;
+    const a = document.activeElement;
+    return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#view'));
   },
 
   forceChange() {
@@ -2152,10 +2419,11 @@ const App = {
       '<div class="nav-scrim" data-act="nav-close"></div>' +
       '<div class="main">' + (API.demo ? '<div class="demo-banner">' + Icon('info', 16) + '<span>Mode demo: data contoh tersimpan di browser ini.<span class="hide-sm"> Isi API_URL di index.html untuk memakai database Google Sheets.</span></span></div>' : '') +
       '<header class="topbar"><button type="button" class="icon-btn tb-menu" data-act="nav-open" aria-label="Buka menu">' + Icon('menu') + '</button><a class="tb-logo" href="#/dashboard" aria-label="Dashboard">' + Logo() + '</a><div class="tb-crumb" id="crumb"></div>' +
-      '<div class="tb-actions"><button type="button" class="icon-btn pwa-btn" data-act="install" data-pwa hidden title="Pasang aplikasi di HP" aria-label="Pasang aplikasi di HP">' + Icon('download') + '</button><button type="button" class="icon-btn" data-act="refresh" title="Muat ulang data" aria-label="Muat ulang data">' + Icon('refresh') + '</button><button type="button" class="icon-btn" id="bell" data-act="reminders" title="Pengingat" aria-label="Pengingat">' + Icon('bell') + '</button></div></header>' +
+      '<div class="tb-actions"><span class="sync" id="sync" role="status" aria-live="polite" hidden></span><button type="button" class="icon-btn pwa-btn" data-act="install" data-pwa hidden title="Pasang aplikasi di HP" aria-label="Pasang aplikasi di HP">' + Icon('download') + '</button><button type="button" class="icon-btn" data-act="refresh" title="Muat ulang data" aria-label="Muat ulang data">' + Icon('refresh') + '</button><button type="button" class="icon-btn" id="bell" data-act="reminders" title="Pengingat" aria-label="Pengingat">' + Icon('bell') + '</button></div></header>' +
       '<main class="content" id="view"></main></div><nav class="bottom-nav" id="bnav" aria-label="Navigasi cepat"></nav></div>';
     App.renderNav();
     Pwa.refresh();
+    Sync.ui();
     const app = document.getElementById('app');
     on(app, 'click', '[data-act]', (e, el) => {
       const a = el.dataset.act;
@@ -2202,11 +2470,14 @@ const App = {
     const page = document.createElement('div');
     page.className = 'page';
     view.innerHTML = ''; view.appendChild(page);
-    page.innerHTML = UI.loading();
+    // Data biasanya sudah ada di perangkat: tanda memuat hanya muncul bila benar-benar menunggu server.
+    const lt = setTimeout(() => { if (App.page === page && !page.innerHTML) page.innerHTML = UI.loading(); }, 120);
     window.scrollTo(0, 0);
     App.page = page;
-    try { await p.render(page, r); if (App.page === page) Pwa.afterRoute(p.key); }
+    App._dirty = false;
+    try { await p.render(page, r); clearTimeout(lt); if (App.page === page) Pwa.afterRoute(p.key); }
     catch (e) {
+      clearTimeout(lt);
       console.error(e);
       if (App.page !== page) return;
       page.innerHTML = UI.empty({ icon: 'alert', title: 'Halaman belum bisa dimuat', text: U.esc(e.message), action: UI.btn('Coba lagi', { variant: 'primary', act: 'retry' }) });
@@ -2217,6 +2488,7 @@ const App = {
   /** Render ulang halaman aktif tanpa layar loading (data dari cache). */
   async rerender() {
     if (!App.cur || !App.page) return;
+    App._dirty = false;
     const p = Pages[App.cur.page] || Pages.dashboard;
     const y = window.scrollY;
     const old = App.page;
@@ -2231,10 +2503,16 @@ const App = {
     App.refreshReminders();
   },
 
-  refreshAll() {
-    Store.invalidate();
-    App.route().then(() => App.refreshReminders());
-    UI.toast('Data dimuat ulang');
+  /** Tombol muat ulang: ambil data terbaru langsung dari Google Sheet (melewati cache server). */
+  async refreshAll() {
+    const btn = document.querySelector('[data-act="refresh"]');
+    if (btn) { btn.classList.add('spinning'); btn.disabled = true; }
+    try {
+      await Sync.drain(8000);
+      await App.syncBoot(true);
+      UI.toast('Data terbaru dimuat');
+    } catch (e) { UI.toast(e.message, 'err'); }
+    if (btn && btn.isConnected) { btn.classList.remove('spinning'); btn.disabled = false; }
   },
 
   userMenu(el) {
@@ -2250,6 +2528,10 @@ const App = {
   },
 
   async logout() {
+    if (Sync.pending()) {
+      UI.toast('Menyimpan perubahan terakhir…');
+      if (!(await Sync.drain(15000))) UI.toast('Sebagian perubahan belum terkirim. Akan dikirim saat kamu masuk lagi.', 'err');
+    }
     try { await API.call('logout'); } catch (e) { /* abaikan */ }
     Store.clearSession();
     history.replaceState(null, '', location.pathname + location.search);
@@ -2451,6 +2733,208 @@ const Pwa = {
 };
 
 Pwa.init();
+
+/* ==========================================================================
+   Antrean simpan. Perubahan langsung tampil di layar, lalu dikirim ke server di
+   belakang layar: beberapa perubahan sekaligus dalam satu permintaan, urutannya
+   terjaga. Antrean ikut disimpan di perangkat, jadi tidak hilang bila aplikasi
+   ditutup atau sinyal putus; dikirim lagi saat online.
+   ========================================================================== */
+const Sync = {
+  KEY: 'lokale_sync_v1_',
+  MAX: 40,                 // perubahan per permintaan
+  q: [], flying: null, timer: null, tries: 0, offline: false, doneAt: 0,
+
+  init() {
+    if (Sync._init) return;
+    Sync._init = true;
+    window.addEventListener('beforeunload', e => { if (Sync.pending()) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('online', () => Sync.kick());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.kick(); });
+  },
+  /** Lanjutkan antrean milik pengguna ini yang belum terkirim (mis. aplikasi sempat ditutup). */
+  resume() {
+    Sync.init();
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(Sync.key()) || 'null'); } catch (e) { s = null; }
+    if (s && Array.isArray(s.ops) && s.ops.length && !Sync.q.length && !Sync.flying) {
+      Sync.q = s.ops;
+      Sync.q.forEach(op => (op.tables || []).forEach(t => { Store.wroteAt[t] = Date.now(); }));
+    }
+    Sync.ui();
+    Sync.schedule(300);
+  },
+  key() { return Sync.KEY + Store.me(); },
+  /** Keluar / sesi habis: kosongkan antrean di memori (yang belum terkirim tetap tersimpan per pengguna). */
+  reset() {
+    if (Sync.timer) { clearTimeout(Sync.timer); Sync.timer = null; }
+    Sync.q = []; Sync.tries = 0; Sync.offline = false;
+    Sync.ui();
+  },
+  pending() { return Sync.q.length + (Sync.flying ? Sync.flying.length : 0); },
+  /** Ada perubahan untuk tabel ini yang belum dikonfirmasi server. */
+  busy(t) { return Sync.queued(t) || !!(Sync.flying && Sync.flying.some(o => (o.tables || []).indexOf(t) > -1)); },
+  queued(t) { return Sync.q.some(o => (o.tables || []).indexOf(t) > -1); },
+
+  push(op, tables) {
+    op.tables = tables;
+    op.oid = Store.newId();
+    const now = Date.now();
+    tables.forEach(t => { Store.wroteAt[t] = now; });
+    Sync.q.push(op);
+    Sync.save();
+    Store.persist();
+    Sync.ui();
+    Sync.schedule(200);
+  },
+  schedule(ms) {
+    if (Sync.flying || Sync.timer || !Sync.q.length) return;
+    Sync.timer = setTimeout(() => { Sync.timer = null; Sync.flush(); }, ms);
+  },
+  kick() {
+    if (Sync.timer) { clearTimeout(Sync.timer); Sync.timer = null; }
+    Sync.tries = 0;
+    Sync.schedule(50);
+  },
+  save() {
+    if (!Store.me()) return;
+    try {
+      const ops = (Sync.flying || []).concat(Sync.q);
+      if (ops.length) localStorage.setItem(Sync.key(), JSON.stringify({ user: Store.me(), ops: ops }));
+      else localStorage.removeItem(Sync.key());
+    } catch (e) { /* penyimpanan penuh: antrean tetap di memori */ }
+  },
+  wire(op) { const o = Object.assign({}, op); delete o.tables; delete o.oid; return o; },
+  /** Simpan antrean milik akun lain (mis. sesi berakhir saat mengirim) supaya dikirim saat akun itu masuk lagi. */
+  park(user, ops) {
+    if (!user) return;
+    try {
+      const k = Sync.KEY + user;
+      const s = JSON.parse(localStorage.getItem(k) || 'null');
+      const old = s && Array.isArray(s.ops) ? s.ops : [];
+      const ids = ops.map(o => o.oid);
+      localStorage.setItem(k, JSON.stringify({ user: user, ops: ops.concat(old.filter(o => ids.indexOf(o.oid) === -1)) }));
+    } catch (e) { /* abaikan */ }
+  },
+  unpark(user, ops) {
+    if (!user) return;
+    try {
+      const k = Sync.KEY + user;
+      const s = JSON.parse(localStorage.getItem(k) || 'null');
+      if (!s || !Array.isArray(s.ops)) return;
+      const ids = ops.map(o => o.oid);
+      const rest = s.ops.filter(o => ids.indexOf(o.oid) === -1);
+      if (rest.length) localStorage.setItem(k, JSON.stringify({ user: user, ops: rest })); else localStorage.removeItem(k);
+    } catch (e) { /* abaikan */ }
+  },
+
+  async flush() {
+    if (Sync.flying || !Sync.q.length || !Store.token) return;
+    const ops = Sync.q.splice(0, Sync.MAX);
+    const owner = Store.me();
+    Sync.flying = ops;
+    Sync.ui();
+    let res = null, err = null;
+    try { res = await API.call('batch', { ops: ops.map(Sync.wire) }); } catch (e) { err = e; }
+    Sync.flying = null;
+    if (Store.me() !== owner) {   // sudah keluar / ganti akun selama mengirim
+      if (err) Sync.park(owner, ops); else Sync.unpark(owner, ops);
+      return;
+    }
+    if (err) {
+      if (err.code === 'BAD_REQUEST' && /batch/i.test(err.message)) return Sync.legacy(ops);
+      const retry = err.code === 'NETWORK' || err.code === 'AUTH' || (err.code === 'SERVER' && Sync.tries < 5) || err.code === 'LOCKED';
+      if (retry) {
+        Sync.q = ops.concat(Sync.q);
+        Sync.save();
+        if (err.code !== 'AUTH') {   // AUTH: tunggu login lagi, antrean tetap tersimpan
+          Sync.tries++;
+          Sync.offline = true;
+          Sync.schedule(Math.min(30000, 2000 * Math.pow(2, Sync.tries - 1)));
+        }
+        Sync.ui();
+        return;
+      }
+      res = ops.map(() => ({ ok: false, error: err.message, code: err.code }));
+    }
+    Sync.tries = 0;
+    Sync.offline = false;
+    const bad = [];
+    ops.forEach((op, i) => {
+      const r = (res && res[i]) || { ok: false, error: 'Server tidak membalas perubahan ini.', code: 'SERVER' };
+      if (r.ok) Store.ack(op, r.data); else bad.push({ op: op, r: r });
+    });
+    Sync.save();
+    Store.persist();
+    Sync.doneAt = Date.now();
+    Sync.ui();
+    if (bad.length) Sync.failed(bad);
+    if (Sync.q.length) Sync.schedule(30);
+  },
+
+  /** Perubahan ditolak server: beri tahu, lalu ambil ulang data asli tabel itu. */
+  failed(bad) {
+    UI.toast('Perubahan tidak tersimpan: ' + bad[0].r.error, 'err');
+    const tables = [];
+    bad.forEach(b => (b.op.tables || [b.op.table]).forEach(t => { if (tables.indexOf(t) === -1) tables.push(t); }));
+    tables.forEach(t => { Store.wroteAt[t] = 0; Store.fetchedAt[t] = 0; });
+    Store.fetch(tables).then(ch => App.dataChanged(ch.length ? ch : tables), () => { /* coba lagi saat halaman dibuka */ });
+  },
+
+  /** Backend versi lama (belum punya "batch"): kirim satu per satu, lalu ambil ulang datanya. */
+  async legacy(ops) {
+    Sync.flying = ops;
+    Sync.ui();
+    const touched = [], bad = [];
+    for (let i = 0; i < ops.length; i++) {
+      const w = JSON.parse(JSON.stringify(Sync.wire(ops[i])));
+      const a = w.action;
+      delete w.action;
+      if (w.row) delete w.row.id;
+      if (w.rows) w.rows.forEach(r => { delete r.id; });
+      try { await API.call(a, w); }
+      catch (e) {
+        if (e.code === 'NETWORK') { Sync.flying = null; Sync.q = ops.slice(i).concat(Sync.q); Sync.save(); Sync.offline = true; Sync.tries++; Sync.schedule(4000); Sync.ui(); return; }
+        bad.push({ op: ops[i], r: { error: e.message } });
+      }
+      (ops[i].tables || []).forEach(t => { if (touched.indexOf(t) === -1) touched.push(t); });
+    }
+    Sync.flying = null;
+    Sync.save();
+    Sync.doneAt = Date.now();
+    Sync.ui();
+    if (bad.length) UI.toast('Perubahan tidak tersimpan: ' + bad[0].r.error, 'err');
+    touched.forEach(t => { Store.wroteAt[t] = 0; Store.fetchedAt[t] = 0; });
+    if (!Sync.q.length) Store.fetch(touched).then(ch => App.dataChanged(ch), () => { /* abaikan */ });
+    else Sync.schedule(30);
+  },
+
+  /** Tunggu antrean kosong (mis. sebelum keluar). */
+  async drain(ms) {
+    const end = Date.now() + (ms || 15000);
+    Sync.kick();
+    while (Sync.pending() && Date.now() < end && !Sync.offline) await new Promise(r => setTimeout(r, 120));
+    return !Sync.pending();
+  },
+
+  /** Penanda di bilah atas: Menyimpan… / Belum tersimpan / Tersimpan. */
+  ui() {
+    const el = document.getElementById('sync');
+    if (!el) return;
+    const n = Sync.pending();
+    let html = '', cls = '', title = '';
+    if (n && Sync.offline) { cls = 'warn'; html = Icon('alert', 16) + '<span>Belum tersimpan</span>'; title = n + ' perubahan menunggu koneksi. Dikirim otomatis saat online.'; }
+    else if (n) { cls = 'busy'; html = '<span class="spin"></span><span>Menyimpan…</span>'; title = n + ' perubahan sedang disimpan'; }
+    else if (Date.now() - Sync.doneAt < 1600) {
+      cls = 'done'; html = Icon('check', 16) + '<span>Tersimpan</span>'; title = 'Semua perubahan tersimpan';
+      clearTimeout(Sync._hide); Sync._hide = setTimeout(Sync.ui, 1700);
+    }
+    el.className = 'sync ' + cls;
+    el.title = title;
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+};
 
 /* ==========================================================================
    Modul Tugas — satu daftar tugas untuk semua modul

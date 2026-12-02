@@ -1,9 +1,9 @@
 /* Lokalè Hub service worker
  * - Semua file di domain ini diambil dari jaringan dulu supaya selalu versi terbaru;
- *   salinannya disimpan untuk dipakai saat offline.
+ *   salinannya disimpan untuk dipakai saat offline atau saat sinyal lemah (lebih dari 3 detik).
  * - Permintaan ke luar domain ini (API Apps Script, font, pustaka QR) tidak disentuh sama sekali.
  */
-const CACHE = 'lokale-hub-37e6cc01fb';
+const CACHE = 'lokale-hub-141d8c06a2';
 const CORE = ['./', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable-192.png', './assets/icon-maskable-512.png', './assets/icon-180.png'];
 
 self.addEventListener('install', e => {
@@ -25,17 +25,21 @@ self.addEventListener('fetch', e => {
   if (url.origin !== self.location.origin) return;
   const nav = req.mode === 'navigate';
   const key = nav ? './' : req;
-  e.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put(key, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(key).then(hit => hit || (nav ? offlinePage() : Response.error())))
-  );
+  const net = fetch(req).then(res => {
+    if (res && res.ok && res.type === 'basic') {
+      const copy = res.clone();
+      caches.open(CACHE).then(c => c.put(key, copy));
+    }
+    return res;
+  });
+  e.respondWith(new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done && r) { done = true; resolve(r); } };
+    // Sinyal lemah: setelah 3 detik pakai salinan tersimpan; versi baru tetap diunduh untuk pembukaan berikutnya.
+    const t = nav ? setTimeout(() => { caches.match(key).then(finish); }, 3000) : null;
+    net.then(r => { clearTimeout(t); finish(r); })
+      .catch(() => { clearTimeout(t); caches.match(key).then(hit => finish(hit || (nav ? offlinePage() : Response.error()))); });
+  }));
 });
 
 function offlinePage() {
